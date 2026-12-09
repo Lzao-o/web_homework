@@ -1,0 +1,10 @@
+node_modules/
+.npm-cache/
+.local-data/
+dist/
+.env
+.env.*
+!.env.example
+uploads/
+server/uploads/
+*.log
