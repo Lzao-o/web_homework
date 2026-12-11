@@ -87,8 +87,6 @@ ul { margin: 0; }
 .hero-content h1 { color: #153957; font-size: clamp(3rem, 5vw, 4.2rem); letter-spacing: -.075em; line-height: 1.04; margin: 15px 0 17px; font-weight: 850; }
 .hero-content > p:last-of-type { color: #355870; font-size: 1.03rem; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 25px; }
-.hero-player { position: absolute; bottom: 17px; right: 17px; }
-.hero-player button { box-shadow: 0 3px 17px #163c6540; }
 .home-overview { margin-top: 29px; }
 .overview-heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
 .overview-heading h2 { font-size: 1.4rem; letter-spacing: -.025em; }
@@ -138,6 +136,10 @@ ul { margin: 0; }
 .bubble small { display: block; opacity: .86; }
 .guide-signin, .guide-composer { border-top: 1px solid var(--line); background: #fff; padding: 10px 12px; }
 .guide-composer { display: grid; gap: 6px; }
+.guide-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.guide-chip { border: 1px solid #c5ddf4; border-radius: 999px; padding: 4px 10px; background: #f3f9ff; color: #1d548b; font: inherit; font-size: .78rem; cursor: pointer; }
+.guide-chip:hover:not(:disabled) { background: #e4f2ff; }
+.guide-chip:disabled { opacity: .55; cursor: default; }
 .guide-composer-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 7px; }
 .guide-composer textarea { display: block; min-width: 0; height: 40px; resize: none; padding: 8px 10px; line-height: 22px; font-size: 1rem; }
 .guide-attach { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 9px; background: #f3f8ff; color: #245c95; line-height: 1; font-size: 1.25rem; }
@@ -162,7 +164,12 @@ ul { margin: 0; }
 }
 @media (max-width: 620px) {
   .site-width { width: calc(100% - 28px); }
-  .site-main { padding-block: 19px 32px; }
+  .site-main { min-height: 0; padding-block: 10px 18px; }
+  .site-footer { display: none; }
+  .page-head { margin-bottom: 14px; }
+  .page-head h1 { font-size: clamp(1.55rem, 7.2vw, 2.1rem); }
+  .page-head p { margin-top: 4px; font-size: .9rem; }
+  .home-overview { margin-top: 18px; }
   .site-nav a { padding: 8px 9px; }
   .home-hero { grid-template-rows: auto 176px; min-height: 0; border-radius: 17px; }
   .hero-photo { width: 100%; height: 176px; top: auto; bottom: 0; }
@@ -174,8 +181,7 @@ ul { margin: 0; }
   .hero-actions { margin-top: 15px; }
   .overview-grid, .about-card { grid-template-columns: 1fr; }
   .about-portrait { width: min(100%, 144px); justify-self: center; }
-  .overview-card { min-height: 139px; }
-  .site-footer { padding-right: 70px; }
+  .overview-card { min-height: 120px; }
   .guide { right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); }
   .guide-panel { position: fixed; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--guide-keyboard-space, 0px)); z-index: 1; width: auto; max-width: 560px; height: min(690px, calc(var(--guide-visible-height, 100dvh) - max(8px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)))); margin-inline: auto; border-radius: 16px; }
   .guide-character { width: 45px; height: 133px; }

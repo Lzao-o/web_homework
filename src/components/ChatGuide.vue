@@ -1,6 +1,7 @@
 <script setup>
 import { inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api } from '../lib/api.js'
+import { getCurrentWeek } from '../lib/calendar.js'
 import GuidePortrait from './GuidePortrait.vue'
 
 const session = inject('session')
@@ -82,6 +83,8 @@ async function send() {
   const form = new FormData()
   form.append('message', text || '请描述这张图片。')
   form.append('history', JSON.stringify(replies.value.slice(-8).map(({ role, content }) => ({ role, content }))))
+  const week = getCurrentWeek()
+  if (week) form.append('week', String(week))
   if (image.value) form.append('image', image.value)
   const sent = { role: 'user', content: text || '请描述这张图片。', image: Boolean(image.value) }
   busy.value = true
@@ -101,6 +104,18 @@ async function send() {
     await nextTick()
     scrollToEnd()
   }
+}
+
+function askPlan() {
+  if (busy.value || !session.aiConfigured || session.user?.role !== 'admin') return
+  draft.value = '请根据我的课表和待办，帮我安排未来 7 天做哪些任务、分别放在什么时间，尽量具体。'
+  send()
+}
+
+function askMood() {
+  if (busy.value || !session.aiConfigured || session.user?.role !== 'admin') return
+  draft.value = '陪我聊聊今天吧，先根据我的手账和学习资料说说你看到的我，再给我一点建议。'
+  send()
 }
 
 function onEnter(event) {
@@ -131,14 +146,14 @@ onMounted(async () => {
     <section v-if="opened" id="campus-guide" ref="panel" class="guide-panel" aria-labelledby="guide-title" tabindex="-1">
       <header class="guide-header">
         <span class="guide-avatar"><img v-if="hasAvatar" src="/images/guide-cutout.png" alt="" /><span v-else>AI</span></span>
-        <div><h2 id="guide-title">课伴小助手</h2><p>DeepSeek</p></div>
+        <div><h2 id="guide-title">我爱上课小助手</h2><p>DeepSeek</p></div>
         <div class="guide-header-actions">
           <button v-if="replies.length && session.user?.role === 'admin'" type="button" class="text-link small" :disabled="busy" @click="reset">清空</button>
           <button class="close-button" type="button" aria-label="关闭聊天" @click="toggle">×</button>
         </div>
       </header>
       <div ref="messageBox" class="guide-messages" role="log" aria-live="polite">
-        <p v-if="!replies.length" class="bubble assistant">你好！想聊聊今天的校园生活，或者给照片写一句配文吗？</p>
+        <p v-if="!replies.length" class="bubble assistant">你好！我会先看看你最近的手账和学习资料，再陪你聊今天的心情；也可以按课表帮你安排任务时间。</p>
         <div v-for="(item, index) in replies" :key="index" class="bubble" :class="item.role">
           <small v-if="item.image">已发送一张图片</small>{{ item.content }}
         </div>
@@ -153,6 +168,10 @@ onMounted(async () => {
           <button type="button" class="guide-preview-remove" aria-label="移除图片" :disabled="busy" @click="removeImage">×</button>
         </div>
         <p v-if="failure" class="error-line" role="alert">{{ failure }}</p>
+        <div class="guide-suggestions">
+          <button type="button" class="guide-chip" :disabled="busy || !session.aiConfigured" @click="askMood">聊聊今天</button>
+          <button type="button" class="guide-chip" :disabled="busy || !session.aiConfigured" @click="askPlan">帮我排这周</button>
+        </div>
         <div class="guide-composer-row">
           <label class="guide-attach" title="添加图片">
             <span aria-hidden="true">+</span>

@@ -38,6 +38,12 @@ function displayDate(value) {
   return `${year}年${month}月${day}日`
 }
 
+function visibilityLabel(entry) {
+  if (entry.visibility === 'shared') return '站内可见'
+  if (entry.visibility === 'admin') return '仅站长可见'
+  return '仅自己可见'
+}
+
 async function loadEntries() {
   const id = ++requestId
   entries.value = []
@@ -121,13 +127,14 @@ async function saveEntry() {
   for (const image of selectedImages.value) body.append('images', image.file)
 
   saving.value = true
+  const savedVisibility = draft.value.visibility
   try {
     await api('/entries', { method: 'POST', body })
     if (session.user?.id !== accountId) return
     clearDraft()
     notice.value = '已保存这条手账。'
     await closeComposer()
-    if (scope.value === 'mine') await loadEntries()
+    if (scope.value === 'mine' || scope.value === savedVisibility) await loadEntries()
     else scope.value = 'mine'
   } catch (error) {
     if (session.user?.id === accountId) formError.value = error.message
@@ -137,14 +144,14 @@ async function saveEntry() {
 }
 
 function canDeleteEntry(entry) {
-  return entry.mine || (session.user?.role === 'admin' && entry.visibility === 'shared')
+  return entry.mine || (session.user?.role === 'admin' && ['shared', 'admin'].includes(entry.visibility))
 }
 
 async function deleteEntry(entry) {
   if (!canDeleteEntry(entry) || deleting.value) return
   const prompt = entry.mine
     ? '要删除这条手账和里面的照片吗？'
-    : '要删除这条站内分享和里面的照片吗？'
+    : `要删除这条${entry.visibility === 'admin' ? '仅站长可见的手账' : '站内分享'}和里面的照片吗？`
   if (!window.confirm(prompt)) return
   const accountId = session.user.id
   actionError.value = ''
@@ -228,6 +235,7 @@ onUnmounted(clearDraft)
               <span>可见范围</span>
               <select v-model="draft.visibility">
                 <option value="private">仅自己可见</option>
+                <option value="admin">仅站长可见</option>
                 <option value="shared">分享给站内成员</option>
               </select>
             </label>
@@ -260,6 +268,7 @@ onUnmounted(clearDraft)
           <div class="feed-switch" aria-label="查看范围">
             <button type="button" :aria-pressed="scope === 'mine'" @click="scope = 'mine'">我的记录</button>
             <button type="button" :aria-pressed="scope === 'shared'" @click="scope = 'shared'">站内分享</button>
+            <button v-if="session.user?.role === 'admin'" type="button" :aria-pressed="scope === 'admin'" @click="scope = 'admin'">仅站长可见</button>
           </div>
         </div>
         <p v-if="actionError" class="message error-message" role="alert">{{ actionError }}</p>
@@ -269,8 +278,8 @@ onUnmounted(clearDraft)
           <button class="btn journal-secondary" type="button" @click="loadEntries">重新加载</button>
         </div>
         <div v-else-if="!entries.length" class="card journal-state empty-feed">
-          <h3>{{ scope === 'mine' ? '第一条手账，等你来写' : '还没有站内分享' }}</h3>
-          <p>{{ scope === 'mine' ? '从一顿饭、一场球或下课路上的晚霞开始。' : '在保存前把可见范围选为「分享给站内成员」，条目就会出现在这里。' }}</p>
+          <h3>{{ scope === 'mine' ? '第一条手账，等你来写' : scope === 'shared' ? '还没有站内分享' : '还没有仅站长可见的手账' }}</h3>
+          <p>{{ scope === 'mine' ? '从一顿饭、一场球或下课路上的晚霞开始。' : scope === 'shared' ? '在保存前把可见范围选为「分享给站内成员」，条目就会出现在这里。' : '在保存前把可见范围选为「仅站长可见」，条目就会出现在这里。' }}</p>
         </div>
         <article v-for="entry in entries" :key="entry.id" class="card journal-entry">
           <div class="entry-head">
@@ -278,7 +287,7 @@ onUnmounted(clearDraft)
               <time :datetime="entry.date">{{ displayDate(entry.date) }}</time>
               <span v-if="entry.tag" class="entry-tag">{{ entry.tag }}</span>
             </div>
-            <span class="entry-meta">{{ scope === 'shared' ? entry.author : entry.visibility === 'shared' ? '站内可见' : '仅自己可见' }}</span>
+            <span class="entry-meta">{{ scope === 'shared' ? entry.author : scope === 'admin' ? `${entry.author} · ${visibilityLabel(entry)}` : visibilityLabel(entry) }}</span>
           </div>
           <p v-if="entry.text" class="entry-content">{{ entry.text }}</p>
           <div v-if="entry.images?.length" class="entry-photos" :class="{ 'single-photo': entry.images.length === 1 }">

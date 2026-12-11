@@ -29,7 +29,7 @@ api.use(['/courses', '/tasks', '/resources', '/ai'], (req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.user.role === 'admin') return next()
   next(responseError(403, '只有站长可以进行此操作。'))
 })
-mountAi(api)
+mountAi(api, store)
 
 function field(value, label, max, required = false) {
   const text = typeof value === 'string' ? value.trim() : ''
@@ -168,7 +168,13 @@ api.delete('/tasks/:id', async (req, res) => {
 })
 
 api.get('/entries', async (req, res) => {
-  const filter = req.query.scope === 'shared' ? { visibility: 'shared' } : own(req)
+  const scope = req.query.scope
+  if (scope === 'admin' && req.user.role !== 'admin') {
+    throw responseError(403, '只有站长可以查看这部分手账。')
+  }
+  const filter = scope === 'shared'
+    ? { visibility: 'shared' }
+    : scope === 'admin' ? { visibility: 'admin' } : own(req)
   const list = await store.find('entries', filter)
   list.sort((left, right) => right.date.localeCompare(left.date) || right.createdAt - left.createdAt)
   res.json(list.map(item => publicEntry(item, req.user)))
@@ -178,9 +184,9 @@ api.post('/entries', uploadImages, async (req, res) => {
   const text = field(req.body?.text, '手账内容', 1500)
   const entryDate = date(req.body?.date, '记录日期')
   const tag = field(req.body?.tag, '手账标签', 30)
-  const visibility = req.body?.visibility === 'shared' ? 'shared' : 'private'
+  const visibility = ['shared', 'admin'].includes(req.body?.visibility) ? req.body.visibility : 'private'
   if (!text && !req.files?.length) throw responseError(400, '请写点内容或上传照片。')
-  const images = await files.save(req.files || [], { ...own(req), shared: visibility === 'shared' })
+  const images = await files.save(req.files || [], { ...own(req), shared: visibility === 'shared', adminOnly: visibility === 'admin' })
   let item
   try {
     item = await store.insert('entries', {
@@ -196,8 +202,11 @@ api.post('/entries', uploadImages, async (req, res) => {
 
 api.delete('/entries/:id', async (req, res) => {
   const id = req.params.id
-  const item = await store.remove('entries', { id, ...own(req) })
-    || (req.user.role === 'admin' ? await store.remove('entries', { id, visibility: 'shared' }) : null)
+  let item = await store.remove('entries', { id, ...own(req) })
+  if (!item && req.user.role === 'admin') {
+    item = await store.remove('entries', { id, visibility: 'shared' })
+      || await store.remove('entries', { id, visibility: 'admin' })
+  }
   if (!item) throw responseError(404, '找不到这条手账。')
   await Promise.all(item.images.map(file => files.remove(file.id)))
   res.json({ ok: true })
@@ -254,8 +263,7 @@ api.use((req, res) => res.status(404).json({ error: '找不到这个接口。' }
 api.use((error, req, res, next) => {
   if (res.headersSent) return next(error)
   if (error instanceof multer.MulterError) {
-    const limit = ['file', 'assets'].includes(error.field) ? 30 : 5
-    const message = error.code === 'LIMIT_FILE_SIZE' ? `单个文件不能超过 ${limit} MB。` : '附件数量或提交格式有误。'
+    const message = error.code === 'LIMIT_FILE_SIZE' ? '文件大小超出限制。' : '附件数量或提交格式有误。'
     return res.status(400).json({ error: message })
   }
   if (error.type === 'entity.parse.failed') return res.status(400).json({ error: '提交格式不正确。' })
@@ -297,9 +305,9 @@ const port = Number(process.env.PORT || 3001)
 const host = '127.0.0.1'
 app.listen(port, host, error => {
   if (error) {
-    const reason = error.code === 'EADDRINUSE' ? '端口已被占用，请检查是否已有课伴后端在运行。' : error.message
-    console.error(`课伴无法监听 ${host}:${port}。${reason}`)
+    const reason = error.code === 'EADDRINUSE' ? '端口已被占用，请检查是否已有我爱上课后端在运行。' : error.message
+    console.error(`我爱上课无法监听 ${host}:${port}。${reason}`)
     process.exit(1)
   }
-  console.log(`课伴运行在 http://${host}:${port}（${store.mode === 'demo' ? '演示模式' : 'MongoDB 模式'}）`)
+  console.log(`我爱上课运行在 http://${host}:${port}（${store.mode === 'demo' ? '演示模式' : 'MongoDB 模式'}）`)
 })

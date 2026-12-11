@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { api } from '../lib/api.js'
 import { getCurrentWeek, weekIncludes, weekday } from '../lib/calendar.js'
 
@@ -13,11 +13,6 @@ const tasks = ref([])
 const entries = ref([])
 const loading = ref(false)
 const error = ref('')
-const audio = ref(null)
-const playing = ref(false)
-const hasMusic = ref(false)
-const musicUrl = '/music/home-bgm.mp3'
-
 const todaysCourses = computed(() => courses.value.filter(course => course.day === weekday(date) && week.value && weekIncludes(course.weeks, week.value)).sort((a, b) => a.start - b.start).slice(0, 3))
 const upcomingTasks = computed(() => tasks.value.filter(task => !task.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999')).slice(0, 3))
 const latestEntry = computed(() => [...entries.value].sort((a, b) => b.date.localeCompare(a.date))[0])
@@ -39,18 +34,7 @@ async function refresh(userId) {
   }
 }
 
-async function toggleMusic() {
-  if (!audio.value.paused) { audio.value.pause(); return }
-  try { await audio.value.play() } catch { playing.value = false }
-}
-
 watch(() => session.user?.id, refresh, { immediate: true })
-onMounted(async () => {
-  try {
-    const response = await fetch(musicUrl, { method: 'HEAD' })
-    hasMusic.value = response.ok && !!response.headers.get('content-type')?.startsWith('audio/')
-  } catch { hasMusic.value = false }
-})
 </script>
 
 <template>
@@ -61,16 +45,11 @@ onMounted(async () => {
       <h1 id="home-title">今天的<br />校园生活</h1>
       <p>看看今天的课和作业，也给校园日常留一笔。</p>
       <div class="hero-actions">
-        <button v-if="!session.user && session.mode === 'demo'" class="btn btn-primary" type="button" @click="openAuth">体验课伴</button>
+        <button v-if="!session.user && session.mode === 'demo'" class="btn btn-primary" type="button" @click="openAuth">体验我爱上课</button>
         <RouterLink v-else class="btn btn-primary" to="/schedule">查看课表</RouterLink>
         <RouterLink class="btn btn-white" to="/journal">记一笔</RouterLink>
       </div>
-    </div>
-    <div v-if="hasMusic" class="hero-player">
-      <audio ref="audio" :src="musicUrl" loop preload="none" @play="playing = true" @pause="playing = false" />
-      <button type="button" class="btn btn-white btn-small" :aria-pressed="playing" @click="toggleMusic"><span aria-hidden="true">♫</span> {{ playing ? '暂停音乐' : '播放音乐' }}</button>
-    </div>
-  </section>
+    </div>  </section>
 
   <section class="home-overview" aria-labelledby="overview-title">
     <div class="overview-heading">

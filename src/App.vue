@@ -2,6 +2,7 @@
 import { onMounted, provide, reactive, ref } from 'vue'
 import { api } from './lib/api.js'
 import ChatGuide from './components/ChatGuide.vue'
+import MusicPlayer from './components/MusicPlayer.vue'
 
 const nav = [
   ['/', '首页'], ['/schedule', '我的课表'], ['/tasks', '任务计划'],
@@ -12,6 +13,7 @@ const authDialog = ref(null)
 const authMode = ref('login')
 const username = ref('')
 const password = ref('')
+const confirmPassword = ref('')
 const busy = ref(false)
 const authError = ref('')
 const notice = ref('')
@@ -21,6 +23,7 @@ function openAuth() {
   authMode.value = 'login'
   username.value = ''
   password.value = ''
+  confirmPassword.value = ''
   if (!authDialog.value.open) authDialog.value.showModal()
 }
 
@@ -43,17 +46,27 @@ function switchAuth() {
   authMode.value = authMode.value === 'login' ? 'register' : 'login'
   authError.value = ''
   password.value = ''
+  confirmPassword.value = ''
+}
+
+function clearAuthError() {
+  authError.value = ''
 }
 
 async function authenticate(demo = false) {
-  busy.value = true
   authError.value = ''
+  if (!demo && authMode.value === 'register' && password.value !== confirmPassword.value) {
+    authError.value = '两次输入的密码不一致，请重新确认。'
+    return
+  }
+  busy.value = true
   try {
     const { user } = await api(`/auth/${demo ? 'demo' : authMode.value}`, {
       method: 'POST', body: demo ? {} : { username: username.value, password: password.value },
     })
     session.user = user
     password.value = ''
+    confirmPassword.value = ''
     notice.value = ''
     authDialog.value.close()
   } catch (error) {
@@ -79,9 +92,9 @@ onMounted(loadSession)
   <a class="skip-link" href="#main-content">跳到正文</a>
   <header class="site-header">
     <div class="site-width header-inner">
-      <RouterLink to="/" class="brand" aria-label="课伴首页">
+      <RouterLink to="/" class="brand" aria-label="我爱上课首页">
         <span class="brand-mark" aria-hidden="true"></span>
-        <span>课伴</span>
+        <span>我爱上课</span>
       </RouterLink>
       <nav class="site-nav" aria-label="主导航">
         <RouterLink v-for="[path, label] of nav" :key="path" :to="path">{{ label }}</RouterLink>
@@ -92,6 +105,7 @@ onMounted(loadSession)
           <button class="btn btn-small btn-quiet" type="button" @click="logout">退出</button>
         </template>
         <button v-else class="btn btn-small btn-outline" type="button" @click="openAuth">登录</button>
+        <MusicPlayer />
       </div>
     </div>
   </header>
@@ -102,7 +116,7 @@ onMounted(loadSession)
   </main>
 
   <footer class="site-footer site-width">
-    <span><strong>课伴</strong> · 校园生活助手</span>
+    <span><strong>我爱上课</strong> · 校园生活助手</span>
     <RouterLink to="/about">关于本站</RouterLink>
   </footer>
 
@@ -110,11 +124,12 @@ onMounted(loadSession)
 
   <dialog ref="authDialog" class="app-dialog" aria-labelledby="auth-title">
     <button class="close-button" type="button" aria-label="关闭登录窗口" @click="authDialog.close()">×</button>
-    <h2 id="auth-title">{{ authMode === 'login' ? '登录课伴' : '注册课伴' }}</h2>
-    <p v-if="authMode === 'register'" class="auth-hint muted small">注册后可浏览课伴，并在生活手账发帖。</p>
+    <h2 id="auth-title">{{ authMode === 'login' ? '登录我爱上课' : '注册我爱上课' }}</h2>
+    <p v-if="authMode === 'register'" class="auth-hint muted small">注册后可浏览我爱上课，并在生活手账发帖。</p>
     <form class="stack" @submit.prevent="authenticate()">
       <label>用户名<input v-model.trim="username" required maxlength="24" autocomplete="username" /></label>
-      <label>密码<input v-model="password" type="password" required :minlength="authMode === 'register' ? 8 : undefined" maxlength="72" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" /></label>
+      <label>密码<input v-model="password" type="password" required :minlength="authMode === 'register' ? 8 : undefined" maxlength="72" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" @input="clearAuthError" /></label>
+      <label v-if="authMode === 'register'">确认密码<input v-model="confirmPassword" name="confirmPassword" type="password" required minlength="8" maxlength="72" autocomplete="new-password" @input="clearAuthError" /></label>
       <p v-if="authError" class="error-line" role="alert">{{ authError }}</p>
       <button type="submit" class="btn btn-primary" :disabled="busy">{{ busy ? '处理中…' : authMode === 'login' ? '登录' : '创建账号' }}</button>
     </form>

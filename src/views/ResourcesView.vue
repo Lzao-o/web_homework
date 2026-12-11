@@ -1,26 +1,24 @@
 <script setup>
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ResourceMarkdown from '../components/ResourceMarkdown.vue'
 import { api } from '../lib/api.js'
 
 const session = inject('session')
 const openAuth = inject('openAuth')
 const canManage = computed(() => session.user?.role === 'admin')
-const megabyte = 1024 * 1024
 const fileExtensions = {
   markdown: ['md', 'markdown'],
   image: ['jpg', 'jpeg', 'png', 'webp'],
   video: ['mp4', 'webm'],
   download: ['pdf', 'txt', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'],
 }
-const sizeLimits = { markdown: 1, image: 5, video: 30, download: 5 }
 const toAccept = extensions => extensions.map(extension => `.${extension}`).join(',')
 const accept = toAccept(Object.values(fileExtensions).flat())
 const mediaAccept = toAccept([...fileExtensions.image, ...fileExtensions.video])
 const maxAssets = 8
-const maxUploadBytes = 40 * megabyte
 
 const resources = ref([])
+const resourceGrid = ref(null)
 const draft = ref({ title: '', course: '', url: '' })
 const attachment = ref(null)
 const mediaAttachments = ref([])
@@ -65,6 +63,100 @@ function fileKind(name) {
   return Object.keys(fileExtensions).find(kind => fileExtensions[kind].includes(extension))
 }
 
+const documentLabels = {
+  pdf: 'PDF',
+  doc: 'Word',
+  docx: 'Word',
+  ppt: 'PPT',
+  pptx: 'PPT',
+  xls: 'Excel',
+  xlsx: 'Excel',
+  txt: 'TXT',
+}
+
+function resourceFormat(resource) {
+  if (!resource.file) return { key: 'link', label: '链接', short: 'LINK' }
+  const kind = resource.file.kind || fileKind(resource.file.name) || 'download'
+  if (kind === 'markdown') return { key: 'note', label: 'Markdown', short: 'MD' }
+  if (kind === 'image') return { key: 'image', label: '图片', short: 'IMG' }
+  if (kind === 'video') return { key: 'video', label: '视频', short: 'VIDEO' }
+  const extension = resource.file.name?.toLowerCase().match(/\.([^.]+)$/u)?.[1] || ''
+  return { key: 'doc', label: documentLabels[extension] || '文档', short: (extension || 'file').toUpperCase() }
+}
+
+function hostOf(value) {
+  try {
+    return new URL(value).hostname.replace(/^www\./u, '')
+  } catch {
+    return ''
+  }
+}
+
+let masonryFrame = 0
+let masonryObserver
+let observedGridWidth = 0
+
+function scheduleMasonry() {
+  cancelAnimationFrame(masonryFrame)
+  masonryFrame = requestAnimationFrame(layoutMasonry)
+}
+
+function onGridResize(entries) {
+  const width = entries[0]?.contentRect.width || 0
+  if (Math.abs(width - observedGridWidth) > 0.5) {
+    observedGridWidth = width
+    scheduleMasonry()
+  }
+}
+
+function layoutMasonry() {
+  const grid = resourceGrid.value
+  if (!grid) return
+  const cards = [...grid.children].filter(child => child.classList.contains('resource-item'))
+  if (!cards.length) return
+
+  const width = grid.clientWidth
+  if (!width) return
+  const gap = width < 700 ? 10 : 14
+  const columns = width < 700 ? 1 : width < 1040 ? 2 : 3
+  const cardWidth = Math.max(1, Math.floor((width - gap * (columns - 1)) / columns))
+  const heights = Array(columns).fill(0)
+
+  grid.classList.add('is-masonry')
+  for (const card of cards) {
+    card.style.width = `${cardWidth}px`
+    const height = card.getBoundingClientRect().height
+    const column = heights.indexOf(Math.min(...heights))
+    card.style.transform = `translate3d(${column * (cardWidth + gap)}px, ${heights[column]}px, 0)`
+    heights[column] += height + gap
+  }
+  grid.style.height = `${Math.max(...heights) - gap}px`
+}
+
+watch(filteredResources, () => nextTick(scheduleMasonry))
+watch(composerOpen, () => nextTick(scheduleMasonry))
+watch(resourceGrid, (grid, previous) => {
+  if (previous) masonryObserver?.unobserve(previous)
+  if (grid) masonryObserver?.observe(grid)
+  nextTick(scheduleMasonry)
+})
+
+onMounted(() => {
+  window.addEventListener('resize', scheduleMasonry)
+  if (typeof ResizeObserver !== 'undefined') {
+    masonryObserver = new ResizeObserver(onGridResize)
+    if (resourceGrid.value) masonryObserver.observe(resourceGrid.value)
+  }
+  document.fonts?.ready.then(scheduleMasonry)
+  nextTick(scheduleMasonry)
+})
+
+onBeforeUnmount(() => {
+  cancelAnimationFrame(masonryFrame)
+  masonryObserver?.disconnect()
+  window.removeEventListener('resize', scheduleMasonry)
+})
+
 function resourceFile(file) {
   if (!file) return null
   const kind = file.kind || fileKind(file.name) || 'download'
@@ -97,11 +189,12 @@ async function loadResources() {
   loading.value = true
   try {
     const result = await api('/resources')
-    if (id === requestId) resources.value = result.map(item => ({
-      ...item,
-      file: resourceFile(item.file),
-      assets: (item.assets || []).map(resourceFile),
-    }))
+    if (id === requestId) resources.value = result.map(item => {
+      const file = resourceFile(item.file)
+      const assets = (item.assets || []).map(resourceFile)
+      const resource = { ...item, file, assets }
+      return { ...resource, format: resourceFormat(resource) }
+    })
   } catch (error) {
     if (id === requestId) loadError.value = error.message
   } finally {
@@ -119,14 +212,6 @@ function chooseFile(event) {
     formError.value = '请选择 Markdown、图片、MP4、WebM 或常见文档。'
     return
   }
-  if (file.size > sizeLimits[kind] * megabyte) {
-    formError.value = `${file.name} 超过 ${sizeLimits[kind]} MB 的大小限制。`
-    return
-  }
-  if (kind === 'markdown' && uploadSize(mediaAttachments.value, file) > maxUploadBytes) {
-    formError.value = '正文和附带文件的总大小不能超过 40 MB。'
-    return
-  }
   attachment.value = file
   if (kind !== 'markdown') mediaAttachments.value = []
 }
@@ -135,10 +220,6 @@ function removeFile() {
   attachment.value = null
   mediaAttachments.value = []
   formError.value = ''
-}
-
-function uploadSize(assets, primary = attachment.value) {
-  return assets.reduce((total, file) => total + file.size, primary?.size || 0)
 }
 
 function chooseAssets(event) {
@@ -153,15 +234,11 @@ function chooseAssets(event) {
       formError.value = '附带文件仅支持 JPG、PNG、WebP 图片或 MP4、WebM 视频。'
       return
     }
-    if (file.size > sizeLimits[kind] * megabyte) {
-      formError.value = `${file.name} 超过 ${sizeLimits[kind]} MB 的大小限制。`
-      return
-    }
   }
 
   const combined = [...mediaAttachments.value, ...selected]
-  if (combined.length > maxAssets || uploadSize(combined) > maxUploadBytes) {
-    formError.value = `最多附带 ${maxAssets} 个文件，和正文合计不超过 40 MB。`
+  if (combined.length > maxAssets) {
+    formError.value = `最多附带 ${maxAssets} 个文件。`
     return
   }
   if (new Set(combined.map(file => file.name.toLowerCase())).size < combined.length) {
@@ -363,7 +440,7 @@ onBeforeUnmount(resetReader)
               {{ attachment ? '更换文件' : '选择文件' }}
               <input type="file" :accept="accept" aria-label="选择资料附件" @change="chooseFile" />
             </label>
-            <span v-if="!attachment" class="file-hint">Markdown 1 MB 以内，图片和其他文档 5 MB 以内，MP4 或 WebM 视频 30 MB 以内。</span>
+            <span v-if="!attachment" class="file-hint">支持 Markdown、图片、MP4/WebM 视频和常见文档；单份资料大小不限，受服务器磁盘容量限制。</span>
             <div v-else class="selected-file">
               <span>{{ attachment.name }}</span>
               <button type="button" aria-label="移除主文件" @click="removeFile">移除</button>
@@ -375,7 +452,7 @@ onBeforeUnmount(resetReader)
               添加媒体文件
               <input type="file" :accept="mediaAccept" multiple aria-label="选择 Markdown 使用的图片或视频" @change="chooseAssets" />
             </label>
-            <p class="file-hint">用文件名引用，例如 <code>![说明](截图.png)</code> 或 <code>[视频](演示.mp4)</code>。最多 {{ maxAssets }} 个，和正文合计不超过 40 MB。</p>
+            <p class="file-hint">用文件名引用，例如 <code>![说明](截图.png)</code> 或 <code>[视频](演示.mp4)</code>。最多 {{ maxAssets }} 个。</p>
             <ul v-if="mediaAttachments.length" class="selected-assets" aria-label="已选媒体文件">
               <li v-for="(asset, index) in mediaAttachments" :key="asset.name" class="selected-file">
                 <span>{{ asset.name }}</span>
@@ -407,14 +484,24 @@ onBeforeUnmount(resetReader)
           <h2>{{ resources.length ? '没有符合条件的资料' : '资料库里还没有内容' }}</h2>
           <p>{{ resources.length ? '试试换个关键词。' : canManage ? '可以先添加一份笔记或课程链接。' : '管理员添加的资料会出现在这里。' }}</p>
         </div>
-        <div v-else class="resource-grid">
-          <article v-for="resource in filteredResources" :key="resource.id" class="card resource-item">
+        <div v-else class="resource-grid" ref="resourceGrid">
+          <article v-for="resource in filteredResources" :key="resource.id" class="card resource-item" :class="`resource-item--${resource.format.key}`">
             <div class="resource-item-head">
-              <span class="course-tag">{{ resource.course || '未分类' }}</span>
+              <div class="resource-badges">
+                <span class="course-tag">{{ resource.course || '未分类' }}</span>
+                <span class="resource-type" :class="`resource-type--${resource.format.key}`">{{ resource.format.label }}</span>
+              </div>
               <button v-if="canManage" type="button" class="delete-resource" :disabled="Boolean(deleting)" :aria-label="`删除 ${resource.title}`" @click="deleteResource(resource)">{{ deleting === resource.id ? '删除中…' : '删除' }}</button>
             </div>
-            <h2>{{ resource.title }}</h2>
-            <p v-if="resource.file" class="resource-file-name">{{ resource.file.name }}</p>
+            <h2 :title="resource.title">{{ resource.title }}</h2>
+            <p v-if="resource.file" class="resource-file-name" :title="resource.file.name">{{ resource.file.name }}</p>
+            <p v-else-if="resource.url" class="resource-file-name" :title="hostOf(resource.url)">{{ hostOf(resource.url) }}</p>
+            <p v-if="resource.format.key === 'note' && resource.assets.length" class="resource-assets-note">附 {{ resource.assets.length }} 个媒体文件</p>
+            <div v-if="resource.format.key === 'doc'" class="resource-doc-tile" aria-hidden="true">{{ resource.format.short }}</div>
+            <div v-if="resource.format.key === 'link'" class="resource-link-tile" aria-hidden="true">
+              <span class="resource-link-arrow">↗</span>
+              <span>外部链接</span>
+            </div>
             <button
               v-if="resource.file?.kind === 'image' && resource.file.previewUrl"
               class="resource-thumbnail"
@@ -422,7 +509,7 @@ onBeforeUnmount(resetReader)
               :aria-label="`放大图片 ${resource.title}`"
               @click="showImage({ url: resource.file.previewUrl, alt: resource.title })"
             >
-              <img :src="resource.file.previewUrl" :alt="resource.title" loading="lazy" />
+              <img :src="resource.file.previewUrl" :alt="resource.title" loading="lazy" @load="scheduleMasonry" />
             </button>
             <video
               v-else-if="resource.file?.kind === 'video' && resource.file.previewUrl"
@@ -432,6 +519,7 @@ onBeforeUnmount(resetReader)
               controls
               playsinline
               preload="none"
+              @loadedmetadata="scheduleMasonry"
             >
               可下载该视频后观看。
             </video>
@@ -529,17 +617,40 @@ onBeforeUnmount(resetReader)
 .resource-state p { margin: 7px 0 0; }
 .resource-state .btn { margin-top: 15px; }
 .resource-guest { padding: clamp(24px, 5vw, 48px); background: linear-gradient(125deg, #fff, #e8f4ff); }
-.resource-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)); gap: 13px; }
-.resource-item { padding: 17px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.resource-item h2 { overflow-wrap: anywhere; }
-.resource-item-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
-.course-tag { min-width: 0; color: #275b84; background: #e8f4ff; border-radius: 999px; padding: 3px 8px; font-size: .8125rem; overflow-wrap: anywhere; }
-.resource-file-name { color: #4b6680; font-size: .875rem; margin: 0; overflow-wrap: anywhere; }
-.resource-thumbnail, .resource-video { width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; }
-.resource-thumbnail { display: block; padding: 0; background: #eff5fc; border: 1px solid #dae7f4; cursor: zoom-in; }
+.resource-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+}
+.resource-grid.is-masonry { display: block; position: relative; }
+.resource-grid.is-masonry .resource-item { position: absolute; top: 0; left: 0; margin: 0; }
+.resource-item { padding: 16px; display: flex; flex: 1 1 280px; flex-direction: column; gap: 8px; min-width: 0; height: auto; overflow: hidden; }
+.resource-grid.is-masonry .resource-item { flex: none; }
+.resource-item h2 { margin: 0; font-size: 1.2rem; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.resource-item--note { background: linear-gradient(180deg, #fff, #f7fbff); }
+.resource-item--link { background: linear-gradient(180deg, #fff, #f8fafc); }
+.resource-item--video { background: linear-gradient(165deg, #fff, #f2f7fd); }
+.resource-item--image { background: linear-gradient(165deg, #fff, #f4fafb); }
+.resource-item-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; min-height: 24px; }
+.resource-badges { display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; flex: 1; overflow: hidden; }
+.resource-type { flex: none; border-radius: 999px; padding: 2px 6px; font-size: .7rem; font-weight: 650; }
+.resource-type--note { color: #1e5b42; background: #e8f6ee; }
+.resource-type--doc { color: #7a4a16; background: #fff2df; }
+.resource-type--image { color: #1d5f63; background: #e6f7f7; }
+.resource-type--video { color: #3b3f7a; background: #eef0ff; }
+.resource-type--link { color: #3f5268; background: #eef3f8; }
+.resource-doc-tile { display: grid; place-items: center; flex: 0 0 auto; min-height: 72px; border: 1px solid #dce9f4; border-radius: 10px; background: linear-gradient(135deg, #f7fbff, #eef5fc); color: #2d5c82; font-size: .95rem; font-weight: 700; letter-spacing: .1em; }
+.resource-link-tile { display: flex; flex: 0 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; border-radius: 10px; background: linear-gradient(135deg, #f7fbff, #edf4fb); color: #3f5268; font-size: .72rem; font-weight: 650; letter-spacing: .08em; }
+.resource-link-arrow { color: #2d5c82; font-size: 1.35rem; line-height: 1; }
+.resource-assets-note { margin: 0; color: #4b6680; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.course-tag { min-width: 0; max-width: 100%; color: #275b84; background: #e8f4ff; border-radius: 999px; padding: 2px 7px; font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resource-file-name { color: #4b6680; font-size: .84rem; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resource-thumbnail, .resource-video { width: 100%; border-radius: 10px; overflow: hidden; }
+.resource-thumbnail { display: block; aspect-ratio: 4 / 3; padding: 0; background: #eff5fc; border: 1px solid #dae7f4; cursor: zoom-in; }
 .resource-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
-.resource-video { background: #172f49; object-fit: contain; }
-.resource-item-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: auto; padding-top: 2px; }
+.resource-video { aspect-ratio: 16 / 9; height: auto; background: #172f49; object-fit: contain; }
+.resource-item-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 0; padding-top: 2px; }
 .resource-item-actions .btn { font-size: .875rem; }
 .resource-message { font-size: .875rem; margin: 0; }
 .error-message { color: #9b2f3e; }
@@ -584,9 +695,11 @@ onBeforeUnmount(resetReader)
 .image-dialog img { display: block; width: auto; height: auto; max-width: min(64rem, calc(100vw - 26px)); max-height: calc(100vh - 104px); max-height: calc(100dvh - 104px); object-fit: contain; margin: auto; }
 @media (max-width: 760px) {
   .resource-compose, .resource-state { padding: 16px; }
+  .resource-grid { gap: 10px; }
+  .resource-item { padding: 14px; }
 }
 @media (max-width: 440px) {
-  .resource-grid, .resource-compose fieldset { grid-template-columns: minmax(0, 1fr); }
+  .resource-compose fieldset { grid-template-columns: minmax(0, 1fr); }
   .resource-field input:not([type=file]) { min-height: 44px; font-size: 1rem; }
   .resource-picker, .resource-item-actions .btn { min-height: 44px; }
 }

@@ -129,7 +129,7 @@ function downloadTemplate() {
   const url = URL.createObjectURL(new Blob(['\uFEFF', sampleCourseCsv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = '课伴课表导入模板.csv'
+  link.download = '我爱上课课表导入模板.csv'
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
@@ -227,7 +227,6 @@ async function removeCourse(course) {
   <section class="schedule-page">
     <header class="schedule-heading">
       <div>
-        <h1>我的课表</h1>
         <p>按周查看课程、节次和上课地点。</p>
       </div>
       <div v-if="canEdit" class="schedule-actions">

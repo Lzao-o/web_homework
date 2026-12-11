@@ -24,7 +24,7 @@ const router = createRouter({
 })
 
 router.afterEach(to => {
-  document.title = to.meta.title ? `${to.meta.title} · 课伴` : '课伴 · 校园生活助手'
+  document.title = to.meta.title ? `${to.meta.title} · 我爱上课` : '我爱上课 · 校园生活助手'
 })
 
 createApp(App).use(router).mount('#app')

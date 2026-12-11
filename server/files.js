@@ -8,8 +8,6 @@ const uploadDir = path.resolve(process.env.UPLOAD_DIR || 'server/uploads')
 const MB = 1024 * 1024
 const markdownExtensions = ['.md', '.markdown']
 const imageExtensions = ['.jpg', '.jpeg', '.png', '.webp']
-const videoExtensions = ['.mp4', '.webm']
-const resourceBytes = Symbol('resourceBytes')
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * MB, files: 3, fields: 8, fieldSize: 32 * 1024, parts: 12 },
@@ -20,31 +18,21 @@ export const uploadAiImage = upload.single('image')
 export const uploadResource = multer({
   storage: {
     _handleFile(req, file, done) {
-      const extension = path.extname(file.originalname).toLowerCase()
-      const limit = markdownExtensions.includes(extension) ? 1 : videoExtensions.includes(extension) ? 30 : 5
       let size = 0
-      let failure
       const chunks = []
       file.stream.on('data', chunk => {
-        if (failure) return
         size += chunk.length
-        req[resourceBytes] = (req[resourceBytes] || 0) + chunk.length
-        if (size > limit * MB) failure = responseError(400, `单个文件不能超过 ${limit} MB。`)
-        if (req[resourceBytes] > 40 * MB) failure = responseError(413, '单份资料的文件总大小不能超过 40 MB。')
-        if (failure) chunks.length = 0
-        else chunks.push(chunk)
+        chunks.push(chunk)
       })
-      file.stream.on('end', () => {
-        if (failure) done(failure)
-        else done(null, { buffer: Buffer.concat(chunks, size), size })
-      })
+      file.stream.on('error', done)
+      file.stream.on('end', () => done(null, { buffer: Buffer.concat(chunks, size), size }))
     },
     _removeFile(req, file, done) {
       delete file.buffer
       done(null)
     },
   },
-  limits: { fileSize: 30 * MB, files: 9, fields: 4, fieldSize: 4096, parts: 13 },
+  limits: { files: 9, fields: 4, fieldSize: 4096, parts: 13 },
 }).fields([{ name: 'file', maxCount: 1 }, { name: 'assets', maxCount: 8 }])
 
 function isHeader(buffer, bytes) {
@@ -138,11 +126,11 @@ export function createFiles(store) {
     else await unlink(filePath(id)).catch(error => { if (error.code !== 'ENOENT') throw error })
   }
 
-  async function save(files, { ownerId, shared = false, download = false }) {
+  async function save(files, { ownerId, shared = false, download = false, adminOnly = false }) {
     const metadata = files.map(file => {
       const name = filename(file.originalname)
       const info = download ? resourceInfo(file, name) : { type: imageType(file.buffer) }
-      return { id: randomUUID(), ownerId, shared, download, name, ...info }
+      return { id: randomUUID(), ownerId, shared, download, adminOnly, name, ...info }
     })
     if (download && metadata.length > 1) {
       const [main, ...assets] = metadata
@@ -171,7 +159,8 @@ export function createFiles(store) {
 
   async function send(req, res) {
     const metadata = await store.findOne('files', { id: req.params.id })
-    if (!metadata || (!metadata.shared && metadata.ownerId !== req.user.id)) {
+    const adminCanRead = req.user.role === 'admin' && metadata?.adminOnly === true
+    if (!metadata || (!metadata.shared && metadata.ownerId !== req.user.id && !adminCanRead)) {
       throw responseError(404, '找不到这个文件。')
     }
     res.set('Cache-Control', 'private, no-store')
