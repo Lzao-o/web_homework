@@ -1,11 +1,44 @@
+# 依赖
 node_modules/
 .npm-cache/
-.local-data/
+
+# 构建产物
 dist/
+coverage/
+
+# 本地环境、账号密码和 API key
 .env
 .env.*
 !.env.example
-uploads/
+
+# 私钥/证书（不要提交任何私钥）
+*.pem
+*.key
+*.p12
+*.pfx
+
+# 本地运行数据和上传文件
+.local-data/
 server/uploads/
-*.log
+uploads/
+migration/
+*.dump
+
+# 会话记忆与临时审计目录
+.memsearch/
+.review/
+
+# 带真实服务器信息的本地部署脚本
 deploy.sh
+deploy.local.sh
+
+# 日志和系统/编辑器文件
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 其他备份
+*.bak

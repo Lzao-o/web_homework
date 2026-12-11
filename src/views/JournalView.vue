@@ -83,7 +83,7 @@ async function closeComposer() {
 }
 
 function toggleComposer() {
-  if (saving.value) return
+  if (saving.value || session.user?.role !== 'admin') return
   if (composerOpen.value) closeComposer()
   else composerOpen.value = true
 }
@@ -111,6 +111,10 @@ function addImages(event) {
 
 async function saveEntry() {
   if (saving.value) return
+  if (session.user?.role !== 'admin') {
+    formError.value = '手账由站长发布。'
+    return
+  }
   const accountId = session.user.id
   formError.value = ''
   notice.value = ''
@@ -173,6 +177,9 @@ async function showImage(image) {
 }
 
 watch([() => session.user?.id, scope], loadEntries, { immediate: true })
+watch(() => session.user?.role, role => {
+  if (role && role !== 'admin') scope.value = 'shared'
+}, { immediate: true })
 watch(() => session.user?.id, () => {
   composerOpen.value = false
   clearDraft()
@@ -189,10 +196,11 @@ onUnmounted(clearDraft)
     <div class="page-head journal-heading">
       <div>
         <h1>生活手账</h1>
-        <p>记下今天做过的事，也可以补记某个想留下的日子。</p>
+        <p v-if="session.user?.role === 'admin'">记下今天做过的事，也可以补记某个想留下的日子。</p>
+        <p v-else>手账由站长发布；这里可以浏览站内分享的记录。</p>
       </div>
       <button
-        v-if="session.ready && session.user"
+        v-if="session.ready && session.user?.role === 'admin'"
         ref="composerButton"
         class="btn journal-trigger"
         :class="composerOpen ? 'btn-outline' : 'journal-primary'"
@@ -213,7 +221,8 @@ onUnmounted(clearDraft)
     </div>
 
     <div v-else class="journal-layout">
-      <form id="journal-composer" v-show="composerOpen" class="card journal-compose" aria-labelledby="journal-compose-heading" @submit.prevent="saveEntry">
+      <p v-if="session.user?.role !== 'admin'" class="card journal-state">手账由站长发布，下面是站内分享的记录。</p>
+      <form v-if="session.user?.role === 'admin'" id="journal-composer" v-show="composerOpen" class="card journal-compose" aria-labelledby="journal-compose-heading" @submit.prevent="saveEntry">
         <h2 id="journal-compose-heading">新手账</h2>
         <fieldset :disabled="saving">
           <label class="field">
@@ -279,7 +288,8 @@ onUnmounted(clearDraft)
         </div>
         <div v-else-if="!entries.length" class="card journal-state empty-feed">
           <h3>{{ scope === 'mine' ? '第一条手账，等你来写' : scope === 'shared' ? '还没有站内分享' : '还没有仅站长可见的手账' }}</h3>
-          <p>{{ scope === 'mine' ? '从一顿饭、一场球或下课路上的晚霞开始。' : scope === 'shared' ? '在保存前把可见范围选为「分享给站内成员」，条目就会出现在这里。' : '在保存前把可见范围选为「仅站长可见」，条目就会出现在这里。' }}</p>
+          <p v-if="scope === 'shared' && session.user?.role !== 'admin'">站长分享的手账会出现在这里。</p>
+          <p v-else>{{ scope === 'mine' ? '从一顿饭、一场球或下课路上的晚霞开始。' : scope === 'shared' ? '在保存前把可见范围选为「分享给站内成员」，条目就会出现在这里。' : '在保存前把可见范围选为「仅站长可见」，条目就会出现在这里。' }}</p>
         </div>
         <article v-for="entry in entries" :key="entry.id" class="card journal-entry">
           <div class="entry-head">

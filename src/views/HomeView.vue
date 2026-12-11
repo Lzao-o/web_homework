@@ -47,7 +47,7 @@ watch(() => session.user?.id, refresh, { immediate: true })
       <div class="hero-actions">
         <button v-if="!session.user && session.mode === 'demo'" class="btn btn-primary" type="button" @click="openAuth">体验我爱上课</button>
         <RouterLink v-else class="btn btn-primary" to="/schedule">查看课表</RouterLink>
-        <RouterLink class="btn btn-white" to="/journal">记一笔</RouterLink>
+        <RouterLink class="btn btn-white" to="/journal">{{ session.user?.role === 'admin' ? '记一笔' : '打开手账' }}</RouterLink>
       </div>
     </div>  </section>
 

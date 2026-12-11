@@ -1,17 +1,19 @@
 # 我爱上课部署到阿里云 ECS（子域名 + 现有网站共存）
 
-目标服务器：`47.104.227.180`  
-假设子域名：`kb.example.com`（全文替换成你的真实子域名）  
-SSH 私钥：本地 `.pem` 文件  
-应用目录：`/srv/keban`  
-应用端口：`3001`（如被占用改成 `3101`）  
-数据库：MongoDB，库名 `keban`  
+目标服务器：`YOUR_SERVER_IP`
+假设子域名：`kb.example.com`（全文替换成你的真实子域名）
+SSH 私钥：本地 `.pem` 文件
+应用目录：`/srv/keban`
+应用端口：`3001`（如被占用改成 `3101`）
+数据库：MongoDB，库名 `keban`
 
-> 这份方案的原则：**只新增，不改现有网站**。  
-> - 现有网站继续用原来的 Nginx/Apache 配置和默认站点；  
-> - 我爱上课用独立子域名 + 独立 server 块；  
-> - Node 22 装在 `/opt/node22`，不替换系统 Node；  
-> - MongoDB 用独立数据库 `keban`，不碰现有库；  
+> 这是公开版部署手册：`YOUR_SERVER_IP`、`YOUR_DOMAIN`、`~/.ssh/your-key.pem` 都是占位符，请替换成自己的值。服务名、目录和数据库沿用项目内部代号 `keban`，不影响站点品牌名。
+
+> 这份方案的原则：**只新增，不改现有网站**。
+> - 现有网站继续用原来的 Nginx/Apache 配置和默认站点；
+> - 我爱上课用独立子域名 + 独立 server 块；
+> - Node 22 装在 `/opt/node22`，不替换系统 Node；
+> - MongoDB 用独立数据库 `keban`，不碰现有库；
 > - 改完先 `nginx -t`，再 `reload`，不 `restart`。
 
 ---
@@ -24,20 +26,20 @@ SSH 私钥：本地 `.pem` 文件
 
 | 类型 | 主机记录 | 记录值 | TTL |
 |---|---|---|---|
-| A | `kb` | `47.104.227.180` | 600 |
+| A | `kb` | `YOUR_SERVER_IP` | 600 |
 
 验证（本地电脑，不是在服务器）：
 
 ```bash
 dig +short kb.example.com
-# 应输出 47.104.227.180
+# 应输出 YOUR_SERVER_IP
 ```
 
 如果用了 Cloudflare 代理（橙云），先改成“仅 DNS”，否则 Let's Encrypt 的 HTTP 验证可能失败。
 
 ### 0.2 阿里云 ICP 备案
 
-服务器在阿里云中国大陆地域时，域名必须完成 ICP 备案，否则 80/443 可能被运营商/阿里云拦截。  
+服务器在阿里云中国大陆地域时，域名必须完成 ICP 备案，否则 80/443 可能被运营商/阿里云拦截。
 如果现有网站已经用这个主域名正常访问，子域名一般沿用主域名的备案；到阿里云“ICP 备案”控制台确认即可。
 
 ### 0.3 阿里云安全组
@@ -94,8 +96,8 @@ sudo tar -czf /root/nginx-backup-$(date +%F-%H%M).tar.gz /etc/nginx
 ### 1.1 修私钥权限并登录
 
 ```bash
-chmod 600 ~/Downloads/你的密钥.pem
-ssh -i ~/Downloads/你的密钥.pem root@47.104.227.180
+chmod 600 ~/.ssh/your-key.pem
+ssh -i ~/.ssh/your-key.pem root@YOUR_SERVER_IP
 ```
 
 如果 root 登录被禁，试 `ubuntu@` 或 `ecs-user@`。登录后：
@@ -120,10 +122,10 @@ sudo chown -R keban:keban /srv/keban
 然后在本地项目目录执行（排除依赖、数据库、上传和密钥）：
 
 ```bash
-cd /home/lzao/Workspace/Web/web_homework
+cd ~/web_homework
 
 rsync -avz --progress \
-  -e "ssh -i ~/Downloads/你的密钥.pem" \
+  -e "ssh -i ~/.ssh/your-key.pem" \
   --exclude node_modules \
   --exclude .git \
   --exclude .env \
@@ -131,7 +133,7 @@ rsync -avz --progress \
   --exclude dist \
   --exclude server/uploads \
   --exclude .memsearch \
-  ./ root@47.104.227.180:/srv/keban/
+  ./ root@YOUR_SERVER_IP:/srv/keban/
 ```
 
 如果服务器没有 `rsync`：
@@ -146,7 +148,7 @@ sudo apt-get update && sudo apt-get install -y rsync   # Debian/Ubuntu
 先确认本地数据库在跑：
 
 ```bash
-cd /home/lzao/Workspace/Web/web_homework
+cd ~/web_homework
 npm run db:local          # 另开终端；如果已经在跑就跳过
 mongosh "mongodb://127.0.0.1:27018/keban" --quiet --eval 'db.runCommand({ping:1})'
 ```
@@ -162,16 +164,16 @@ mongodump \
   --archive=/tmp/keban-deploy/keban-db.gz
 
 tar -czf /tmp/keban-deploy/keban-uploads.tar.gz \
-  -C /home/lzao/Workspace/Web/web_homework \
+  -C ~/web_homework \
   server/uploads
 
-scp -i ~/Downloads/你的密钥.pem \
+scp -i ~/.ssh/your-key.pem \
   /tmp/keban-deploy/keban-db.gz \
   /tmp/keban-deploy/keban-uploads.tar.gz \
-  root@47.104.227.180:/tmp/
+  root@YOUR_SERVER_IP:/tmp/
 ```
 
-**重要**：迁移后管理员密码仍是本地库里原来的密码。`.env` 里的 `ADMIN_PASSWORD` 只在“首次创建站长”时生效，不会覆盖已有站长。  
+**重要**：迁移后管理员密码仍是本地库里原来的密码。`.env` 里的 `ADMIN_PASSWORD` 只在“首次创建站长”时生效，不会覆盖已有站长。
 如果本地站长密码已经忘了，先在本地确认能登录，或者这次干脆空库部署（第 6 步不导入数据）。
 
 ---
@@ -198,7 +200,7 @@ sudo tar -xJf "node-${NODE_VER}-${NODE_ARCH}.tar.xz" -C /opt/node22 --strip-comp
 /opt/node22/bin/npm -v
 ```
 
-项目要求 `>=22.12.0`，所以 Node 22.14 可用。  
+项目要求 `>=22.12.0`，所以 Node 22.14 可用。
 如果服务器是 ARM，`NODE_ARCH=linux-arm64` 已处理。
 
 ---
@@ -348,7 +350,7 @@ sudo chown -R keban:keban /srv/keban/server/uploads
 for c in users sessions courses tasks entries resources files; do
   mongoexport --uri="mongodb://127.0.0.1:27018" --db=keban --collection=$c --out=/tmp/keban-deploy/$c.json
 done
-scp -i ~/Downloads/你的密钥.pem /tmp/keban-deploy/*.json root@47.104.227.180:/tmp/
+scp -i ~/.ssh/your-key.pem /tmp/keban-deploy/*.json root@YOUR_SERVER_IP:/tmp/
 
 # 服务器导入（已开认证时用管理员 URI；未开认证则去掉账号）
 ADMIN_URI="mongodb://mongoAdmin:${MONGO_ADMIN_PW}@127.0.0.1:27017/?authSource=admin"
@@ -370,13 +372,13 @@ sudo chown -R keban:keban /srv/keban
 本地重新 rsync（如果第 1 步已经传过，可跳过）：
 
 ```bash
-cd /home/lzao/Workspace/Web/web_homework
+cd ~/web_homework
 rsync -avz --progress \
-  -e "ssh -i ~/Downloads/你的密钥.pem" \
+  -e "ssh -i ~/.ssh/your-key.pem" \
   --exclude node_modules --exclude .git --exclude .env \
   --exclude .local-data --exclude dist --exclude server/uploads \
   --exclude .memsearch \
-  ./ root@47.104.227.180:/srv/keban/
+  ./ root@YOUR_SERVER_IP:/srv/keban/
 ```
 
 服务器上：
@@ -677,10 +679,10 @@ find /var/backups/keban -type f -mtime +7 -delete
 ```bash
 # 本地
 rsync -avz --progress \
-  -e "ssh -i ~/Downloads/你的密钥.pem" \
+  -e "ssh -i ~/.ssh/your-key.pem" \
   --exclude node_modules --exclude .git --exclude .env \
   --exclude .local-data --exclude dist --exclude server/uploads \
-  ./ root@47.104.227.180:/srv/keban/
+  ./ root@YOUR_SERVER_IP:/srv/keban/
 
 # 服务器
 sudo chown -R keban:keban /srv/keban

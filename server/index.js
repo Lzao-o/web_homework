@@ -181,6 +181,7 @@ api.get('/entries', async (req, res) => {
 })
 
 api.post('/entries', uploadImages, async (req, res) => {
+  if (req.user.role !== 'admin') throw responseError(403, '手账由站长发布。')
   const text = field(req.body?.text, '手账内容', 1500)
   const entryDate = date(req.body?.date, '记录日期')
   const tag = field(req.body?.tag, '手账标签', 30)
